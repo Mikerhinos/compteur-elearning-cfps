@@ -1,8 +1,0 @@
-# Configuration Cloudflare Pages — Compteur Licences E-Learning (CHU / CFPS)
-name = "compteur-elearning-cfps"
-compatibility_date = "2026-12-18"
-pages_build_output_dir = "."
-
-[[kv_namespaces]]
-binding = "COMPTEUR_KV"
-id = "c16bb9e8222743b881b15cc1f6c842ce"

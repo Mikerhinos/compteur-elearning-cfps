@@ -5,6 +5,7 @@
  */
 
 const LOCAL_STORAGE_KEY = 'cfps_compteur_elearning_v1';
+const API_URL = 'https://compteur-elearning-api.mikerhinosfr.workers.dev/api/state';
 const POLL_INTERVAL_MS = 4000;
 
 const DEFAULT_STATE = {
@@ -71,33 +72,27 @@ export class CounterStore {
   }
 
   /**
-   * Initialise le store : tente de se connecter à /api/state (Cloudflare Pages),
-   * sinon fonctionne en Mode Local (localStorage) — ex. GitHub Pages ou local.
+   * Initialise le store : se connecte au Worker API Cloudflare minimal (temps réel KV),
+   * avec fallback automatique en Mode Local (localStorage) si hors-ligne ou filtré.
    */
   async init() {
     this.state = this.loadLocal();
 
-    const isStaticHost =
-      typeof window !== 'undefined' &&
-      (window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:');
-
-    if (!isStaticHost) {
-      try {
-        const res = await fetch('/api/state', { method: 'GET', cache: 'no-store' });
-        if (res.ok) {
-          const remote = await res.json();
-          if (remote && Array.isArray(remote.operations)) {
-            this.state = remote;
-            this.mode = 'live';
-            this.saveLocal();
-            this.startPolling();
-            this.notify();
-            return;
-          }
+    try {
+      const res = await fetch(API_URL, { method: 'GET', cache: 'no-store' });
+      if (res.ok) {
+        const remote = await res.json();
+        if (remote && Array.isArray(remote.operations)) {
+          this.state = remote;
+          this.mode = 'live';
+          this.saveLocal();
+          this.startPolling();
+          this.notify();
+          return;
         }
-      } catch {
-        // Pas d'API backend active -> mode local
       }
+    } catch {
+      // API inaccessible (hors-ligne ou filtrée) -> mode local
     }
 
     this.mode = 'local';
@@ -112,7 +107,7 @@ export class CounterStore {
   async pollRemote() {
     if (this.mode === 'local' || document.hidden) return;
     try {
-      const res = await fetch('/api/state', { method: 'GET', cache: 'no-store' });
+      const res = await fetch(API_URL, { method: 'GET', cache: 'no-store' });
       if (!res.ok) throw new Error('API unavailable');
       const remote = await res.json();
 
@@ -144,7 +139,7 @@ export class CounterStore {
   async postAction(payload) {
     if (this.mode !== 'live') return null;
     try {
-      const res = await fetch('/api/state', {
+      const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
