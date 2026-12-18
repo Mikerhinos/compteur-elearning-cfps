@@ -1,8 +1,0 @@
-# Worker API minimal — Backend temps réel uniquement (Front sur GitHub Pages)
-name = "compteur-elearning-api"
-main = "index.js"
-compatibility_date = "2026-12-18"
-
-[[kv_namespaces]]
-binding = "COMPTEUR_KV"
-id = "c16bb9e8222743b881b15cc1f6c842ce"

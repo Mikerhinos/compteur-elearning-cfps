@@ -123,7 +123,7 @@ function updateSyncBadge(mode) {
   if (mode === 'live') {
     dom.syncBadge.classList.add('sync-live');
     dom.syncLabel.textContent = 'Temps réel';
-    dom.syncBadge.title = 'Synchronisé en temps réel via Cloudflare KV';
+    dom.syncBadge.title = 'Synchronisé en temps réel via Firebase Cloud Firestore';
   } else if (mode === 'offline') {
     dom.syncBadge.classList.add('sync-offline');
     dom.syncLabel.textContent = 'Hors-ligne';
@@ -131,7 +131,7 @@ function updateSyncBadge(mode) {
   } else {
     dom.syncBadge.classList.add('sync-local');
     dom.syncLabel.textContent = 'Mode local';
-    dom.syncBadge.title = 'Données enregistrées dans ce navigateur (Cloudflare KV prêt au déploiement)';
+    dom.syncBadge.title = 'Données enregistrées dans ce navigateur (hors connexion temps réel)';
   }
 }
 

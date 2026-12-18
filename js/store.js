@@ -1,18 +1,41 @@
 /**
- * Gestion d'état & Persistance Hybride
- * - Mode Temps Réel (Cloudflare Pages Functions + KV) dès que /api/state est disponible
- * - Fallback automatique en Mode Local (localStorage) hors-ligne ou en prévisualisation statique
+ * Gestion d'état & Synchronisation Temps Réel (Firebase Cloud Firestore)
+ * - Synchronisation push instantanée multi-postes via onSnapshot() + runTransaction()
+ * - Limite anti-abus de 200 modifications/jour vérifiée côté client ET par firestore.rules
+ * - Fallback automatique en Mode Local (localStorage) hors-ligne
  */
 
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+import {
+  getFirestore,
+  doc,
+  onSnapshot,
+  setDoc,
+  runTransaction,
+} from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+
 const LOCAL_STORAGE_KEY = 'cfps_compteur_elearning_v1';
-const API_URL = 'https://compteur-elearning-api.mikerhinosfr.workers.dev/api/state';
-const POLL_INTERVAL_MS = 4000;
+const MAX_DAILY_WRITES = 200;
+
+const FIREBASE_CONFIG = {
+  projectId: 'compteur-elearning-cfps',
+  appId: '1:848720711126:web:745bd6e0541e82dca02877',
+  storageBucket: 'compteur-elearning-cfps.firebasestorage.app',
+  apiKey: 'AIzaSyAHp_ccb1oBTwHFV0eq9gT2g3SY44rXNBs',
+  authDomain: 'compteur-elearning-cfps.firebaseapp.com',
+  messagingSenderId: '848720711126',
+};
+
+function todayUTC() {
+  return new Date().toISOString().slice(0, 10);
+}
 
 const DEFAULT_STATE = {
   version: 1,
   campaignTitle: 'OBJECTIF ANNUEL 2027',
   goal: 800,
   operations: [],
+  dailyWrites: { date: todayUTC(), count: 0 },
 };
 
 function generateId() {
@@ -22,11 +45,51 @@ function generateId() {
   return `op_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function normalizeState(raw) {
+  const today = todayUTC();
+  const dw =
+    raw?.dailyWrites && typeof raw.dailyWrites.date === 'string' && raw.dailyWrites.date.length === 10
+      ? {
+          date: raw.dailyWrites.date,
+          count: Math.max(0, Math.trunc(Number(raw.dailyWrites.count) || 0)),
+        }
+      : { date: today, count: 0 };
+
+  return {
+    version: Math.max(1, Math.trunc(Number(raw?.version) || 1)),
+    campaignTitle: String(raw?.campaignTitle || DEFAULT_STATE.campaignTitle).trim().slice(0, 48) || DEFAULT_STATE.campaignTitle,
+    goal: Math.min(999999, Math.max(1, Math.trunc(Number(raw?.goal) || DEFAULT_STATE.goal))),
+    operations: Array.isArray(raw?.operations) ? raw.operations : [],
+    dailyWrites: dw,
+  };
+}
+
+function nextDailyWrites(prevDw) {
+  const today = todayUTC();
+  const prevDate = prevDw?.date || '';
+  const prevCount = Math.max(0, Math.trunc(Number(prevDw?.count) || 0));
+
+  if (!prevDate || today > prevDate) {
+    return { date: today, count: 1 };
+  }
+  // Conserve la date la plus récente si l'horloge locale retarde légèrement
+  if (prevCount >= MAX_DAILY_WRITES) {
+    const err = new Error(`Limite quotidienne de ${MAX_DAILY_WRITES} modifications atteinte. Réessayez demain.`);
+    err.code = 'DAILY_LIMIT_REACHED';
+    throw err;
+  }
+  return { date: prevDate, count: prevCount + 1 };
+}
+
 export class CounterStore {
   constructor() {
-    this.state = { ...DEFAULT_STATE, operations: [] };
+    this.state = normalizeState(DEFAULT_STATE);
     this.mode = 'local'; // 'live' | 'local' | 'offline'
-    this.pollTimer = null;
+    this.db = null;
+    this.docRef = null;
+    this.unsubscribeSnap = null;
+    this.hasReceivedFirstSnapshot = false;
+    this.pendingLocalVersions = new Set();
     this.listeners = new Set();
     this.remoteChangeHandlers = new Set();
   }
@@ -50,16 +113,10 @@ export class CounterStore {
   loadLocal() {
     try {
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (!raw) return { ...DEFAULT_STATE, operations: [] };
-      const parsed = JSON.parse(raw);
-      return {
-        version: Number(parsed.version) || 1,
-        campaignTitle: String(parsed.campaignTitle || DEFAULT_STATE.campaignTitle),
-        goal: Math.max(1, Math.trunc(Number(parsed.goal) || DEFAULT_STATE.goal)),
-        operations: Array.isArray(parsed.operations) ? parsed.operations : [],
-      };
+      if (!raw) return normalizeState(DEFAULT_STATE);
+      return normalizeState(JSON.parse(raw));
     } catch {
-      return { ...DEFAULT_STATE, operations: [] };
+      return normalizeState(DEFAULT_STATE);
     }
   }
 
@@ -67,96 +124,123 @@ export class CounterStore {
     try {
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.state));
     } catch {
-      // Ignorer les erreurs de quota éventuelles
+      // ignore quota errors
     }
   }
 
   /**
-   * Initialise le store : se connecte au Worker API Cloudflare minimal (temps réel KV),
-   * avec fallback automatique en Mode Local (localStorage) si hors-ligne ou filtré.
+   * Initialise Firestore en temps réel (onSnapshot), avec fallback localStorage si indisponible
    */
   async init() {
     this.state = this.loadLocal();
+    this.notify();
 
     try {
-      const res = await fetch(API_URL, { method: 'GET', cache: 'no-store' });
-      if (res.ok) {
-        const remote = await res.json();
-        if (remote && Array.isArray(remote.operations)) {
+      const app = initializeApp(FIREBASE_CONFIG);
+      this.db = getFirestore(app);
+      this.docRef = doc(this.db, 'counters', 'main');
+
+      this.unsubscribeSnap = onSnapshot(
+        this.docRef,
+        async (snap) => {
+          if (!snap.exists()) {
+            const initial = normalizeState({
+              ...DEFAULT_STATE,
+              dailyWrites: { date: todayUTC(), count: 0 },
+            });
+            try {
+              await setDoc(this.docRef, initial);
+            } catch {
+              // Un autre client vient peut-être de le créer en même temps
+            }
+            return;
+          }
+
+          const remote = normalizeState(snap.data());
+          const prevTotal = this.getTotal();
+          const prevVersion = this.state.version;
+          const isOwnWrite = this.pendingLocalVersions.has(remote.version);
+          if (isOwnWrite) {
+            this.pendingLocalVersions.delete(remote.version);
+          }
+
           this.state = remote;
           this.mode = 'live';
           this.saveLocal();
-          this.startPolling();
           this.notify();
-          return;
+
+          if (this.hasReceivedFirstSnapshot && remote.version > prevVersion && !isOwnWrite) {
+            const nextTotal = this.getTotal();
+            const remoteDelta = nextTotal - prevTotal;
+            for (const fn of this.remoteChangeHandlers) {
+              fn(this.state, remoteDelta);
+            }
+          }
+
+          this.hasReceivedFirstSnapshot = true;
+        },
+        () => {
+          this.mode = this.mode === 'live' ? 'offline' : 'local';
+          this.notify();
         }
-      }
+      );
     } catch {
-      // API inaccessible (hors-ligne ou filtrée) -> mode local
+      this.mode = 'local';
+      this.notify();
     }
-
-    this.mode = 'local';
-    this.notify();
   }
 
-  startPolling() {
-    if (this.pollTimer) clearInterval(this.pollTimer);
-    this.pollTimer = setInterval(() => this.pollRemote(), POLL_INTERVAL_MS);
-  }
+  /**
+   * Exécute une mutation atomique sur Firestore (ou en localStorage si hors-ligne)
+   */
+  async mutate(mutator) {
+    if (this.db && this.docRef && this.mode === 'live') {
+      try {
+        const nextState = await runTransaction(this.db, async (tx) => {
+          const snap = await tx.get(this.docRef);
+          const current = snap.exists()
+            ? normalizeState(snap.data())
+            : normalizeState({ ...DEFAULT_STATE, dailyWrites: { date: todayUTC(), count: 0 } });
 
-  async pollRemote() {
-    if (this.mode === 'local' || document.hidden) return;
-    try {
-      const res = await fetch(API_URL, { method: 'GET', cache: 'no-store' });
-      if (!res.ok) throw new Error('API unavailable');
-      const remote = await res.json();
+          const updated = mutator(structuredClone(current));
+          if (!updated) return null;
 
-      if (this.mode === 'offline') {
-        this.mode = 'live';
-        this.notify();
-      }
+          updated.version = current.version + 1;
+          updated.dailyWrites = nextDailyWrites(current.dailyWrites);
 
-      if (remote.version > this.state.version) {
-        const prevTotal = this.getTotal();
-        this.state = remote;
-        this.saveLocal();
-        const nextTotal = this.getTotal();
-        const remoteDelta = nextTotal - prevTotal;
+          this.pendingLocalVersions.add(updated.version);
+          tx.set(this.docRef, updated);
+          return updated;
+        });
 
-        this.notify();
-        for (const fn of this.remoteChangeHandlers) {
-          fn(this.state, remoteDelta);
+        if (nextState) {
+          this.state = nextState;
+          this.saveLocal();
+          this.notify();
         }
-      }
-    } catch {
-      if (this.mode === 'live') {
+        return nextState;
+      } catch (err) {
+        if (err?.code === 'DAILY_LIMIT_REACHED') {
+          alert(err.message);
+          return null;
+        }
+        if (err?.code === 'permission-denied') {
+          alert('Modification refusée (limite quotidienne de 200 modifications ou données invalides).');
+          return null;
+        }
         this.mode = 'offline';
         this.notify();
       }
     }
-  }
 
-  async postAction(payload) {
-    if (this.mode !== 'live') return null;
-    try {
-      const res = await fetch(API_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (res.status === 429) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.message || 'Limite quotidienne de 200 modifications atteinte.');
-        await this.pollRemote();
-        return null;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
-    } catch {
-      this.mode = 'offline';
-      this.notify();
-      return null;
-    }
+    // Fallback local
+    const updated = mutator(structuredClone(this.state));
+    if (!updated) return null;
+    updated.version = this.state.version + 1;
+    this.state = updated;
+    this.saveLocal();
+    this.notify();
+    return updated;
   }
 
   async addOperation(delta, note = '') {
@@ -170,112 +254,75 @@ export class CounterStore {
       timestamp: new Date().toISOString(),
     };
 
-    // Mise à jour optimiste immédiate
-    this.state.operations.unshift(op);
-    this.state.version += 1;
-    this.saveLocal();
-    this.notify();
-
-    const remote = await this.postAction({
-      action: 'add',
-      id: op.id,
-      delta: op.delta,
-      note: op.note,
-      timestamp: op.timestamp,
+    const res = await this.mutate((st) => {
+      st.operations.unshift(op);
+      if (st.operations.length > 2000) {
+        st.operations = st.operations.slice(0, 2000);
+      }
+      return st;
     });
-    if (remote?.state) {
-      this.state = remote.state;
-      this.saveLocal();
-      this.notify();
-    }
-    return op;
+
+    return res ? op : null;
   }
 
   async deleteOperation(id) {
-    const idx = this.state.operations.findIndex((o) => o.id === id);
-    if (idx === -1) return null;
-
-    const [deleted] = this.state.operations.splice(idx, 1);
-    this.state.version += 1;
-    this.saveLocal();
-    this.notify();
-
-    const remote = await this.postAction({ action: 'delete', id });
-    if (remote?.state) {
-      this.state = remote.state;
-      this.saveLocal();
-      this.notify();
-    }
-    return deleted;
+    let removed = null;
+    const res = await this.mutate((st) => {
+      const idx = st.operations.findIndex((o) => o.id === id);
+      if (idx === -1) return null;
+      [removed] = st.operations.splice(idx, 1);
+      return st;
+    });
+    return res ? removed : null;
   }
 
   async restoreOperation(op) {
     if (!op) return;
-    if (!this.state.operations.some((o) => o.id === op.id)) {
-      this.state.operations.push(op);
-      this.state.operations.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
-      this.state.version += 1;
-      this.saveLocal();
-      this.notify();
-    }
-
-    const remote = await this.postAction({ action: 'restore', operation: op });
-    if (remote?.state) {
-      this.state = remote.state;
-      this.saveLocal();
-      this.notify();
-    }
+    await this.mutate((st) => {
+      if (st.operations.some((o) => o.id === op.id)) return null;
+      st.operations.push({
+        id: String(op.id),
+        delta: Math.trunc(Number(op.delta)),
+        note: String(op.note || '').trim().slice(0, 120),
+        timestamp: op.timestamp || new Date().toISOString(),
+      });
+      st.operations.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+      return st;
+    });
   }
 
   async updateSettings({ goal, campaignTitle }) {
-    const cleanGoal = Math.max(1, Math.trunc(Number(goal) || this.state.goal));
+    const cleanGoal = Math.min(999999, Math.max(1, Math.trunc(Number(goal) || this.state.goal)));
     const cleanTitle = String(campaignTitle || this.state.campaignTitle).trim().slice(0, 48);
 
-    this.state.goal = cleanGoal;
-    this.state.campaignTitle = cleanTitle;
-    this.state.version += 1;
-    this.saveLocal();
-    this.notify();
-
-    const remote = await this.postAction({
-      action: 'settings',
-      goal: cleanGoal,
-      campaignTitle: cleanTitle,
+    await this.mutate((st) => {
+      st.goal = cleanGoal;
+      if (cleanTitle) st.campaignTitle = cleanTitle;
+      return st;
     });
-    if (remote?.state) {
-      this.state = remote.state;
-      this.saveLocal();
-      this.notify();
-    }
   }
 
   async importState(data) {
     if (!data || !Array.isArray(data.operations)) {
       throw new Error('Fichier JSON invalide.');
     }
-    this.state = {
-      version: this.state.version + 1,
-      campaignTitle: String(data.campaignTitle || this.state.campaignTitle).slice(0, 48),
-      goal: Math.max(1, Math.trunc(Number(data.goal) || this.state.goal)),
-      operations: data.operations
-        .filter((o) => o && Number.isFinite(Number(o.delta)) && Number(o.delta) !== 0)
-        .map((o) => ({
-          id: String(o.id || generateId()),
-          delta: Math.trunc(Number(o.delta)),
-          note: String(o.note || '').trim().slice(0, 120),
-          timestamp: o.timestamp || new Date().toISOString(),
-        }))
-        .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)),
-    };
-    this.saveLocal();
-    this.notify();
+    const cleanOps = data.operations
+      .filter((o) => o && Number.isFinite(Number(o.delta)) && Number(o.delta) !== 0)
+      .map((o) => ({
+        id: String(o.id || generateId()),
+        delta: Math.trunc(Number(o.delta)),
+        note: String(o.note || '').trim().slice(0, 120),
+        timestamp: o.timestamp || new Date().toISOString(),
+      }))
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+      .slice(0, 2000);
 
-    const remote = await this.postAction({ action: 'import', state: this.state });
-    if (remote?.state) {
-      this.state = remote.state;
-      this.saveLocal();
-      this.notify();
-    }
+    await this.mutate((st) => {
+      st.campaignTitle = String(data.campaignTitle || st.campaignTitle).trim().slice(0, 48) || st.campaignTitle;
+      st.goal = Math.min(999999, Math.max(1, Math.trunc(Number(data.goal) || st.goal)));
+      st.operations = cleanOps;
+      return st;
+    });
   }
 
   getTotal() {
