@@ -15,7 +15,7 @@ const ALLOWED_ORIGINS = new Set([
 
 const DEFAULT_STATE = {
   version: 1,
-  campaignTitle: 'OBJECTIF ANNUEL 2026',
+  campaignTitle: 'OBJECTIF ANNUEL 2027',
   goal: 800,
   operations: [],
   dailyWrites: { date: '', count: 0 },

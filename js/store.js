@@ -10,7 +10,7 @@ const POLL_INTERVAL_MS = 4000;
 
 const DEFAULT_STATE = {
   version: 1,
-  campaignTitle: 'OBJECTIF ANNUEL 2026',
+  campaignTitle: 'OBJECTIF ANNUEL 2027',
   goal: 800,
   operations: [],
 };
