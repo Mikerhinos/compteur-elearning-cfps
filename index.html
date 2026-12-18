@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Compteur Licences E-Learning — CHU Clermont-Ferrand / CFPS</title>
+  <meta name="description" content="Suivi en temps réel des ventes de licences e-learning du CFPS — CHU de Clermont-Ferrand." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- Canvas plein écran pour feux d'artifice, confettis et effets -->
+  <canvas id="celebration-canvas" aria-hidden="true"></canvas>
+
+  <!-- Bannière de réaction dynamique -->
+  <div id="reaction-banner" class="reaction-banner" role="status" aria-live="polite" hidden>
+    <span id="reaction-emoji" class="reaction-emoji" aria-hidden="true"></span>
+    <div class="reaction-text">
+      <strong id="reaction-title"></strong>
+      <span id="reaction-subtitle"></span>
+    </div>
+  </div>
+
+  <!-- En-tête institutionnel CHU / CFPS -->
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <img src="assets/logo.png" alt="Logo CHU Clermont-Ferrand — CFPS" class="brand-logo" />
+        <div class="brand-divider" aria-hidden="true"></div>
+        <div class="brand-meta">
+          <span class="brand-kicker">Suivi des ventes</span>
+          <h1 class="brand-title">Licences E-Learning</h1>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div id="sync-badge" class="sync-badge sync-local" title="État de synchronisation des données">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="sync-label">Mode local</span>
+        </div>
+
+        <button id="btn-audio" class="icon-btn" type="button" title="Activer / couper le son" aria-pressed="true">
+          <svg id="icon-sound-on" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+          <span class="btn-label">Son</span>
+        </button>
+
+        <button id="btn-settings" class="icon-btn" type="button" title="Objectif annuel et paramètres">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span class="btn-label">Objectif</span>
+        </button>
+
+        <button id="btn-kiosk" class="icon-btn" type="button" title="Mode Écran / Plein écran">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+          <span class="btn-label">Écran</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- Panneau Mécanique Split-Flap (Style Aéroport Solari) -->
+    <section id="board-shell" class="board-shell" aria-label="Compteur de licences vendues">
+      <div class="board-screw screw-tl" aria-hidden="true"></div>
+      <div class="board-screw screw-tr" aria-hidden="true"></div>
+      <div class="board-screw screw-bl" aria-hidden="true"></div>
+      <div class="board-screw screw-br" aria-hidden="true"></div>
+
+      <div class="board-top-rail">
+        <div class="board-plate">
+          <span class="plate-led" aria-hidden="true"></span>
+          <span id="campaign-title" class="plate-text">OBJECTIF ANNUEL 2026</span>
+        </div>
+        <div class="board-unit">LICENCES VENDUES</div>
+      </div>
+
+      <!-- Conteneur du compteur Split-Flap 3D -->
+      <div id="flip-counter" class="flip-counter" aria-live="polite" aria-atomic="true"></div>
+
+      <!-- Jauge de progression vers l'objectif annuel -->
+      <div class="goal-panel">
+        <div class="goal-header">
+          <div class="goal-summary">
+            <span class="goal-label">Progression vers l'objectif</span>
+            <button id="btn-edit-goal-inline" class="goal-target-pill" type="button" title="Modifier l'objectif annuel">
+              Cible : <strong id="goal-target-value">800</strong> licences
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+              </svg>
+            </button>
+          </div>
+          <div class="goal-metrics">
+            <span id="goal-percent" class="goal-percent">0%</span>
+            <span id="goal-remaining" class="goal-remaining">800 restantes</span>
+          </div>
+        </div>
+
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="goal-progressbar">
+          <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+          <div class="progress-ticks" aria-hidden="true">
+            <span style="left: 25%"><em>25%</em></span>
+            <span style="left: 50%"><em>50%</em></span>
+            <span style="left: 75%"><em>75%</em></span>
+            <span style="left: 100%"><em>100%</em></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Zone de saisie des ventes / corrections -->
+    <section class="entry-card" aria-label="Enregistrer une opération">
+      <form id="sale-form" class="sale-form" novalidate>
+        <div class="form-row">
+          <div class="input-group qty-group">
+            <label for="qty-input">Quantité (+ ou -)</label>
+            <div class="qty-control">
+              <button type="button" class="step-btn" id="btn-step-minus" aria-label="Diminuer de 1">−</button>
+              <input
+                type="text"
+                id="qty-input"
+                name="quantity"
+                inputmode="numeric"
+                pattern="[+-]?[0-9]+"
+                placeholder="ex. 5 ou -2"
+                required
+                autocomplete="off"
+              />
+              <button type="button" class="step-btn" id="btn-step-plus" aria-label="Augmenter de 1">+</button>
+            </div>
+          </div>
+
+          <div class="input-group note-group">
+            <label for="note-input">Note / Organisme <span class="optional">(optionnel)</span></label>
+            <input
+              type="text"
+              id="note-input"
+              name="note"
+              maxlength="120"
+              placeholder="ex. Promo IFSI, CHU, correction doublon..."
+              autocomplete="off"
+            />
+          </div>
+
+          <button type="submit" id="btn-submit" class="submit-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+            <span>Valider</span>
+          </button>
+        </div>
+
+        <div class="quick-bar">
+          <span class="quick-label">Ajout rapide :</span>
+          <div class="quick-buttons">
+            <button type="button" class="quick-btn quick-pos" data-delta="1">+1</button>
+            <button type="button" class="quick-btn quick-pos" data-delta="5">+5</button>
+            <button type="button" class="quick-btn quick-euphoric" data-delta="10">+10</button>
+            <button type="button" class="quick-btn quick-euphoric" data-delta="25">+25</button>
+            <button type="button" class="quick-btn quick-neg" data-delta="-1">-1</button>
+            <button type="button" class="quick-btn quick-neg" data-delta="-5">-5</button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Indicateurs synthétiques (KPIs) -->
+    <section class="kpi-grid" aria-label="Indicateurs clés">
+      <article class="kpi-card">
+        <span class="kpi-label">Aujourd'hui</span>
+        <strong id="kpi-today" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Ce mois-ci</span>
+        <strong id="kpi-month" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Opérations</span>
+        <strong id="kpi-count" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Plus grosse vente</span>
+        <strong id="kpi-record" class="kpi-value">—</strong>
+      </article>
+    </section>
+
+    <!-- Historique des opérations -->
+    <section class="history-card" aria-label="Historique des opérations">
+      <div class="history-header">
+        <div>
+          <h2>Historique des opérations</h2>
+          <p class="history-subtitle">Chaque opération peut être annulée individuellement via la corbeille rouge.</p>
+        </div>
+        <div class="history-tools">
+          <button id="btn-export-csv" class="ghost-btn" type="button" title="Exporter l'historique au format CSV (Excel)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            Export CSV
+          </button>
+        </div>
+      </div>
+
+      <div id="history-empty" class="history-empty">
+        <div class="empty-icon" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+        </div>
+        <p>Aucune opération enregistrée pour le moment.</p>
+        <span>Saisissez votre première vente ci-dessus pour lancer le compteur !</span>
+      </div>
+
+      <ul id="history-list" class="history-list" aria-live="polite"></ul>
+    </section>
+  </main>
+
+  <!-- Modale Objectif & Paramètres -->
+  <dialog id="settings-modal" class="modal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Paramètres & Objectif Annuel</h3>
+        <button id="btn-close-modal" class="modal-close" type="button" aria-label="Fermer">✕</button>
+      </div>
+      <form id="settings-form" class="modal-body">
+        <div class="input-group">
+          <label for="setting-campaign">Intitulé de la campagne</label>
+          <input type="text" id="setting-campaign" maxlength="48" required placeholder="OBJECTIF ANNUEL 2026" />
+        </div>
+
+        <div class="input-group">
+          <label for="setting-goal">Objectif de licences à atteindre</label>
+          <input type="number" id="setting-goal" min="1" max="999999" required />
+        </div>
+
+        <div class="input-group">
+          <label for="setting-volume">Volume sonore (<span id="volume-label">80%</span>)</label>
+          <input type="range" id="setting-volume" min="0" max="100" step="5" value="80" />
+        </div>
+
+        <div class="modal-divider"></div>
+
+        <div class="backup-row">
+          <button type="button" id="btn-export-json" class="ghost-btn">Sauvegarder (JSON)</button>
+          <label class="ghost-btn file-label">
+            Restaurer (JSON)
+            <input type="file" id="input-import-json" accept="application/json" hidden />
+          </label>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btn-cancel-modal" class="ghost-btn">Annuler</button>
+          <button type="submit" class="submit-btn">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
+
+  <!-- Toast d'annulation de suppression -->
+  <div id="undo-toast" class="undo-toast" role="status" aria-live="polite" hidden>
+    <span id="undo-message">Opération annulée</span>
+    <button id="btn-undo-delete" type="button" class="undo-btn">Rétablir</button>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
